@@ -21,6 +21,21 @@ return new class extends Migration
             return;
         }
 
+        if (DB::getDriverName() === 'pgsql') {
+            // PostgreSQL stores Laravel enums as VARCHAR + CHECK. Swap the
+            // CHECK constraint instead of rebuilding the table — a rebuild
+            // would trip on the downloads.file_id foreign key.
+            $old = DB::selectOne(
+                "SELECT conname FROM pg_constraint WHERE conrelid = 'book_files'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%type%'"
+            );
+            if ($old) {
+                DB::statement('ALTER TABLE book_files DROP CONSTRAINT "'.$old->conname.'"');
+            }
+            DB::statement("ALTER TABLE book_files ADD CONSTRAINT book_files_type_check CHECK (type IN ('epub','audio','cover','pdf'))");
+
+            return;
+        }
+
         // SQLite has no ALTER ENUM — rebuild the table with the new CHECK.
         Schema::disableForeignKeyConstraints();
 
@@ -47,6 +62,21 @@ return new class extends Migration
     {
         if (DB::getDriverName() === 'mysql') {
             DB::statement("ALTER TABLE `book_files` MODIFY COLUMN `type` ENUM('epub','audio','cover') NOT NULL");
+
+            return;
+        }
+
+        if (DB::getDriverName() === 'pgsql') {
+            // 'pdf' rows cannot exist under the old enum.
+            DB::table('book_files')->where('type', 'pdf')->delete();
+
+            $old = DB::selectOne(
+                "SELECT conname FROM pg_constraint WHERE conrelid = 'book_files'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%type%'"
+            );
+            if ($old) {
+                DB::statement('ALTER TABLE book_files DROP CONSTRAINT "'.$old->conname.'"');
+            }
+            DB::statement("ALTER TABLE book_files ADD CONSTRAINT book_files_type_check CHECK (type IN ('epub','audio','cover'))");
 
             return;
         }

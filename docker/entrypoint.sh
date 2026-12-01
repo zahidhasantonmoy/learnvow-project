@@ -1,6 +1,7 @@
 #!/bin/bash
-# LearnVow — Northflank container entrypoint.
-# Waits for MySQL, publishes assets, migrates, seeds demo data once
+# LearnVow — container entrypoint.
+# Waits for the database (MySQL/MariaDB or PostgreSQL, picked by
+# DB_CONNECTION), publishes assets, migrates, seeds demo data once
 # (only when the users table is empty), caches config/routes/views,
 # then starts supervisord (nginx + PHP-FPM).
 # Every step is idempotent — safe to re-run on container restarts.
@@ -22,19 +23,26 @@ chown -R www-data:www-data storage bootstrap/cache || true
 chmod -R 775 storage bootstrap/cache || true
 
 # 3. Fail fast if the database env vars are missing.
-: "${DB_HOST:?DB_HOST is not set — add the MySQL addon env vars}"
+DB_CONNECTION="${DB_CONNECTION:-mysql}"
+: "${DB_HOST:?DB_HOST is not set — add the database env vars}"
 : "${DB_DATABASE:?DB_DATABASE is not set}"
 : "${DB_USERNAME:?DB_USERNAME is not set}"
 : "${DB_PASSWORD:?DB_PASSWORD is not set}"
-DB_PORT="${DB_PORT:-3306}"
+if [ "$DB_CONNECTION" = "pgsql" ]; then
+    DB_PORT="${DB_PORT:-5432}"
+    DB_DSN="pgsql:host=${DB_HOST};port=${DB_PORT};dbname=${DB_DATABASE}"
+else
+    DB_PORT="${DB_PORT:-3306}"
+    DB_DSN="mysql:host=${DB_HOST};port=${DB_PORT};dbname=${DB_DATABASE}"
+fi
 
-# 4. Wait for MySQL to accept connections.
-echo "==> waiting for MySQL at ${DB_HOST}:${DB_PORT} ..."
-until php -r "new PDO('mysql:host='.getenv('DB_HOST').';port='.getenv('DB_PORT'), getenv('DB_USERNAME'), getenv('DB_PASSWORD'));" 2>/dev/null; do
-    echo "    MySQL not ready yet, retrying in 2s..."
+# 4. Wait for the database to accept connections.
+echo "==> waiting for ${DB_CONNECTION} at ${DB_HOST}:${DB_PORT} ..."
+until php -r "new PDO('${DB_DSN}', getenv('DB_USERNAME'), getenv('DB_PASSWORD'));" 2>/dev/null; do
+    echo "    Database not ready yet, retrying in 2s..."
     sleep 2
 done
-echo "==> MySQL is reachable."
+echo "==> Database is reachable."
 
 # 5. Publish package assets (Filament etc.) + discover packages.
 php artisan package:discover --ansi
