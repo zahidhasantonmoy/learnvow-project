@@ -25,8 +25,13 @@ services:
         value: production
       - key: APP_DEBUG
         value: false
-      - key: APP_KEY
-        generateValue: true
+      # APP_KEY is deliberately NOT set here: Render's generateValue
+      # produces a random string that is NOT a valid Laravel key
+      # (Laravel needs base64: + 44 chars = 32 random bytes for
+      # AES-256-CBC), and a Blueprint re-sync would overwrite a good
+      # key with an invalid one. Set APP_KEY once in the Render
+      # dashboard (Environment tab) and leave it out of this file.
+      # Never commit a real key here.
       - key: APP_URL
         value: https://learnvow.onrender.com
       - key: DB_CONNECTION
